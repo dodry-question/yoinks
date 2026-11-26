@@ -1,5 +1,6 @@
 import React, {useRef, useState} from 'react'
 import {Text, useInput} from 'ink'
+import {readClipboard} from '../lib/clipboard.js'
 import {stripMouseReports} from '../lib/use-mouse-click.js'
 import {useTheme} from '../theme.js'
 
@@ -138,6 +139,19 @@ export function TextInput({
     }
 
     if (key.ctrl) {
+      // ^v pastes the system clipboard (some terminals also send ctrl+shift+v
+      // as the same key). Bracketed pastes already arrive as plain input.
+      if (input === 'v' || input === 'V') {
+        // eslint-disable-next-line no-control-regex
+        const pasted = stripMouseReports(readClipboard()).replace(/[\x00-\x1f\x7f]/g, '')
+        if (pasted) {
+          const [start, end] = selection ?? [cursor, cursor]
+          const next = value.slice(0, start) + pasted + value.slice(end)
+          edit(next, start + pasted.length)
+          if (pasted.length > 1 && value === '' && submitOnPaste?.(next.trim())) onSubmit?.(next)
+        }
+        return
+      }
       if (input === 'a') return place(0)
       if (input === 'e') return place(value.length)
       if (input === 'u') return removeRange(0, selection ? selection[1] : cursor)

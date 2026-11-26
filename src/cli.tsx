@@ -4,6 +4,7 @@ import {render} from 'ink'
 import {App, type Outcome} from './app.js'
 import {captureFrames} from './lib/click-map.js'
 import {parseArgs} from './lib/args.js'
+import {loadSettings, resolveOutputDir, type Settings} from './lib/config.js'
 import {readClipboard} from './lib/clipboard.js'
 import {isProbablyUrl} from './lib/platforms.js'
 
@@ -23,11 +24,19 @@ const HELP = `
     $ yoinks                 (prompts for a url)
 
   Options
-    --theme <mode>  use auto, light, or dark for this run
-    -h, --help      show this help
-    -v, --version   show version
+    --theme <mode>    use auto, light, or dark for this run
+    -o, --output <dir> save to <dir> instead of your Downloads folder
+    --metadata        write tags into the file (title, artist, date)
+    --no-metadata     skip tags
+    --thumbnail       embed the cover art
+    --no-thumbnail    skip the cover art
+    -h, --help        show this help
+    -v, --version     show version
 
-  Downloads are saved to ~/Downloads.
+  In the format picker, m toggles tags and p toggles the cover. The choice is
+  remembered in ~/.config/yoinks/config.json.
+
+  Downloads go to your XDG Downloads folder (usually ~/Downloads).
   Powered by yt-dlp — YouTube, X, Instagram, Threads, TikTok & 1800+ sites.
 `
 
@@ -50,6 +59,14 @@ if (args.version) {
 
 const initialUrl = args.initialUrl
 const initialThemeMode = args.themeMode ?? 'auto'
+
+// command-line flags win over the saved settings; the rest comes from config
+const saved = loadSettings()
+const settings: Settings = {
+  embedMetadata: args.embedMetadata ?? saved.embedMetadata,
+  embedThumbnail: args.embedThumbnail ?? saved.embedThumbnail,
+}
+const outputDir = resolveOutputDir(args.outputDir)
 
 const isTTY = Boolean(process.stdout.isTTY)
 
@@ -85,6 +102,8 @@ const {waitUntilExit} = render(
     initialUrl={initialUrl}
     clipboardUrl={clipboardUrl}
     initialThemeMode={initialThemeMode}
+    settings={settings}
+    outputDir={outputDir}
     onOutcome={result => (outcome = result)}
   />,
   // keep a copy of every frame so clicks can be hit-tested against it

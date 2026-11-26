@@ -28,6 +28,22 @@ test('rejects missing, invalid, and unknown options', () => {
   assert.match(parseArgs(['one', 'two']).error ?? '', /single url/)
 })
 
+test('parses metadata, cover and output flags', () => {
+  assert.deepEqual(parseArgs(['--no-metadata', '--thumbnail', '-o', '/tmp/vids', 'https://example.com/v']), {
+    help: false,
+    version: false,
+    embedMetadata: false,
+    embedThumbnail: true,
+    outputDir: '/tmp/vids',
+    initialUrl: 'https://example.com/v',
+  })
+  assert.equal(parseArgs(['--metadata']).embedMetadata, true)
+  assert.equal(parseArgs(['--no-thumbnail']).embedThumbnail, false)
+  assert.equal(parseArgs(['--output=/mnt/videos']).outputDir, '/mnt/videos')
+  assert.match(parseArgs(['-o']).error ?? '', /needs a folder/)
+  assert.match(parseArgs(['--output=']).error ?? '', /needs a folder/)
+})
+
 test('recognizes only supported modes and cycles through all of them', () => {
   assert.equal(isThemeMode('auto'), true)
   assert.equal(isThemeMode('light'), true)

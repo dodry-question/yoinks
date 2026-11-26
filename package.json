@@ -1,7 +1,7 @@
 {
   "name": "yoinks",
-  "version": "0.3.1",
-  "description": "yoink any video from YouTube, X, Instagram, Threads & 1800+ sites — right from your terminal. paste. yoink. done.",
+  "version": "0.4.0",
+  "description": "yoink any video from YouTube, X, Instagram, Threads & 1800+ sites \u2014 right from your terminal. paste. yoink. done. [fork: metadata/cover toggles, XDG downloads, verified yt-dlp]",
   "type": "module",
   "bin": {
     "yoinks": "dist/cli.js"

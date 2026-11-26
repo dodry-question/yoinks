@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useRef, useState} from 'react'
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import os from 'node:os'
 import path from 'node:path'
 import {Box, Text, useApp, useInput, useStdout} from 'ink'
@@ -12,6 +12,7 @@ import {ProgressBar} from './components/progress-bar.js'
 import {Shortcuts} from './components/shortcuts.js'
 import {TextInput} from './components/text-input.js'
 import {clickTargetAt, findFrameRow, frameRowSpan, type ClickTarget} from './lib/click-map.js'
+import {saveSettings, type Settings} from './lib/config.js'
 import {formatBytes, formatDuration, formatEta, formatSpeed, shortenPath, truncate, wrapText} from './lib/format.js'
 import {addToHistory, loadHistory} from './lib/history.js'
 import {detectPlatform, isProbablyUrl, type Platform} from './lib/platforms.js'
@@ -28,7 +29,6 @@ import {
   type VideoInfo,
 } from './lib/ytdlp.js'
 
-const OUT_DIR = path.join(os.homedir(), 'Downloads')
 const YOINK_BUTTON = 'yoink'
 const DONE_LABEL = '↵ yoink another'
 const TAGLINE = 'yoink any video. paste. yoink. done.'
@@ -129,6 +129,8 @@ type AppProps = {
   initialUrl?: string
   clipboardUrl?: string
   initialThemeMode?: ThemeMode
+  settings: Settings
+  outputDir: string
   onOutcome: (outcome: Outcome) => void
 }
 
@@ -148,11 +150,15 @@ export function App({initialThemeMode = 'auto', ...props}: AppProps) {
 function AppContent({
   initialUrl,
   clipboardUrl,
+  settings: initialSettings,
+  outputDir,
   onOutcome,
   cycleTheme,
 }: {
   initialUrl?: string
   clipboardUrl?: string
+  settings: Settings
+  outputDir: string
   onOutcome: (outcome: Outcome) => void
   cycleTheme: () => void
 }) {
@@ -164,12 +170,18 @@ function AppContent({
   const [history, setHistory] = useState(loadHistory)
   const [platform, setPlatform] = useState<Platform>()
   const [info, setInfo] = useState<VideoInfo>()
-  const [choices, setChoices] = useState<DownloadChoice[]>([])
+  const [settings, setSettings] = useState<Settings>(initialSettings)
   const ytdlpRef = useRef('')
   const highlightRef = useRef(0) // choice under the cursor, for the ↵ hint click
   const infoJsonRef = useRef<string | undefined>(undefined)
   const abortRef = useRef<AbortController | undefined>(undefined)
   const [phase, setPhase] = useState<Phase>(initialUrl ? {name: 'probing', status: 'warming up…'} : {name: 'input'})
+
+  // rebuilt when a toggle flips — the download args carry the choices
+  const choices = useMemo(() => (info ? buildChoices(info, settings) : []), [info, settings])
+
+  const toggleMetadata = useCallback(() => setSettings(prev => saveSettings({embedMetadata: !prev.embedMetadata})), [])
+  const toggleThumbnail = useCallback(() => setSettings(prev => saveSettings({embedThumbnail: !prev.embedThumbnail})), [])
 
   const columns = stdout?.columns && stdout.columns > 0 ? stdout.columns : 80
   const boxWidth = Math.max(14, Math.min(64, columns - 6))
@@ -191,7 +203,6 @@ function AppContent({
       if (controller.signal.aborted) return
       infoJsonRef.current = infoJsonPath
       setInfo(videoInfo)
-      setChoices(buildChoices(videoInfo))
       highlightRef.current = 0
       setPhase({name: 'picking'})
     } catch (error) {
@@ -209,7 +220,6 @@ function AppContent({
     setUrlInput('')
     setPlatform(undefined)
     setInfo(undefined)
-    setChoices([])
     setPhase({name: 'input'})
   }, [])
 
@@ -223,6 +233,11 @@ function AppContent({
     (input, key) => {
       if (key.ctrl && input === 't') {
         cycleTheme()
+        return
+      }
+      if (phase.name === 'picking' && (input === 'm' || input === 'p')) {
+        if (input === 'm') toggleMetadata()
+        else toggleThumbnail()
         return
       }
       if (key.escape && (phase.name === 'picking' || phase.name === 'error' || phase.name === 'done')) resetToInput()
@@ -259,7 +274,7 @@ function AppContent({
       }
       try {
         const ffmpegLocation = await findFfmpeg()
-        const base = {ytdlp: ytdlpRef.current, ffmpegLocation, url, choice, outDir: OUT_DIR}
+        const base = {ytdlp: ytdlpRef.current, ffmpegLocation, url, choice, outDir: outputDir}
         let filepath: string
         try {
           // reuse the probe's metadata — starts immediately instead of re-extracting
@@ -282,7 +297,14 @@ function AppContent({
     })()
   }
 
-  let hints: Array<[string, string]> = [...HINTS[phase.name], ['^t', `theme:${theme.mode}`]]
+  let hints: Array<[string, string]> = [...HINTS[phase.name]]
+  if (phase.name === 'picking') {
+    hints.push(
+      ['m', `tags:${settings.embedMetadata ? 'on' : 'off'}`],
+      ['p', `cover:${settings.embedThumbnail ? 'on' : 'off'}`],
+    )
+  }
+  hints.push(['^t', `theme:${theme.mode}`])
   if (phase.name === 'input' && history.length > 0) {
     hints = [hints[0]!, ['↑', 'history'], ...hints.slice(1)]
   }
@@ -293,6 +315,8 @@ function AppContent({
   const hintAction = (key: string): (() => void) | undefined => {
     if (key === '^c') return () => exit()
     if (key === '^t') return cycleTheme
+    if (key === 'm') return phase.name === 'picking' ? toggleMetadata : undefined
+    if (key === 'p') return phase.name === 'picking' ? toggleThumbnail : undefined
     if (key === 'esc') return phase.name === 'probing' || phase.name === 'downloading' ? cancelRun : resetToInput
     if (key === '↵') {
       if (phase.name === 'input') return () => handleUrlSubmit(urlInput)
